@@ -16,13 +16,7 @@ export default function AppLayout() {
             screenOptions={{
                 headerShown: false,
                 tabBarStyle: {
-                    display: shouldHideTabs ? 'none' : 'flex',
-                    backgroundColor: '#1a1a1a',
-                    borderTopColor: '#333',
-                    borderTopWidth: 1,
-                    height: shouldHideTabs ? 0 : 65,
-                    paddingBottom: shouldHideTabs ? 0 : 8,
-                    paddingTop: shouldHideTabs ? 0 : 8,
+                    display: 'none',
                 },
                 tabBarActiveTintColor: '#FFD700',
                 tabBarInactiveTintColor: '#888',

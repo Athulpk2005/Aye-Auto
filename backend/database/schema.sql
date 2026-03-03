@@ -128,6 +128,7 @@ CREATE INDEX IF NOT EXISTS idx_trips_created_at ON trips(created_at);
 -- Enable RLS
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE driver_locations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE passenger_locations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fare_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE trips ENABLE ROW LEVEL SECURITY;
 
@@ -141,8 +142,14 @@ CREATE POLICY "Users can update own profile" ON profiles
   FOR UPDATE USING (auth.uid() = id);
 
 DROP POLICY IF EXISTS "Anyone can view driver profiles" ON profiles;
-CREATE POLICY "Anyone can view driver profiles" ON profiles
-  FOR SELECT USING (user_type = 'driver');
+CREATE POLICY "Public can view basic driver info" ON profiles
+  FOR SELECT USING (
+    user_type = 'driver' AND is_available = true
+  );
+
+-- Note: In a production app, the above should be restricted further
+-- or used with a VIEW to hide sensitive columns like 'phone' or 'email'
+-- from users who don't have an active trip with that driver.
 
 DROP POLICY IF EXISTS "Anyone can view available drivers" ON profiles;
 CREATE POLICY "Anyone can view available drivers" ON profiles
@@ -155,9 +162,24 @@ CREATE POLICY "Drivers can update own location" ON driver_locations
     driver_id = auth.uid()
   );
 
-DROP POLICY IF EXISTS "Anyone can view driver locations" ON driver_locations;
-CREATE POLICY "Anyone can view driver locations" ON driver_locations
-  FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Authenticated users can view driver locations" ON driver_locations;
+CREATE POLICY "View online driver locations" ON driver_locations
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM profiles 
+      WHERE profiles.id = driver_locations.driver_id 
+      AND profiles.is_available = true
+    )
+  );
+
+-- Passenger Locations RLS Policies
+DROP POLICY IF EXISTS "Passengers manage own location" ON passenger_locations;
+CREATE POLICY "Passengers manage own location" ON passenger_locations
+  FOR ALL USING (auth.uid() = passenger_id);
+
+DROP POLICY IF EXISTS "Drivers can view assigned passenger location" ON passenger_locations;
+CREATE POLICY "Drivers can view assigned passenger location" ON passenger_locations
+  FOR SELECT USING (auth.uid() = driver_id);
 
 -- Fare Config RLS Policies
 DROP POLICY IF EXISTS "Anyone can view fare config" ON fare_config;
@@ -186,6 +208,9 @@ CREATE POLICY "Drivers can update trip status" ON trips
 -- ============================================
 -- Enable realtime for driver_locations
 ALTER PUBLICATION supabase_realtime ADD TABLE driver_locations;
+
+-- Enable realtime for passenger_locations
+ALTER PUBLICATION supabase_realtime ADD TABLE passenger_locations;
 
 -- Enable realtime for trips
 ALTER PUBLICATION supabase_realtime ADD TABLE trips;

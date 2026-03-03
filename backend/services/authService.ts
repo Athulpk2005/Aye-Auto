@@ -159,16 +159,22 @@ class AuthService {
      */
     async getCurrentUser(): Promise<User | null> {
         try {
+            // First check if there's a session
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session) {
+                return null;
+            }
+            
             const { data, error } = await supabase.auth.getUser();
 
             if (error) {
-                console.error('Error getting user:', error);
+                console.log('Error getting user:', error.message);
                 return null;
             }
 
             return data.user;
         } catch (error) {
-            console.error('Error getting user:', error);
+            console.log('Error getting user:', error);
             return null;
         }
     }

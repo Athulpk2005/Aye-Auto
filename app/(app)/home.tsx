@@ -1,16 +1,23 @@
 import { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, ScrollView, RefreshControl, Switch } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, ScrollView, RefreshControl, Switch, Platform, Dimensions } from 'react-native';
+import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+
+import Animated, { FadeInUp } from 'react-native-reanimated';
 import { supabase } from '../../backend/lib/supabase';
 import { locationService, LocationCoords } from '../../backend/services/locationService';
 import { driverService, NearbyDriver } from '../../backend/services/driverService';
 import { passengerService } from '../../backend/services/passengerService';
 import { authService } from '../../backend/services/authService';
 import { AppBar } from '../../components/AppBar';
+import { BottomTabs } from '../../components/BottomTabs';
 import { scale, verticalScale, fontScale } from '../../constants/dimensions';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../context/AuthContext';
+
+const { width } = Dimensions.get('window');
 
 const RADIUS_KM = 5; // 5km radius
 
@@ -28,6 +35,7 @@ export default function HomeScreen() {
     const [userId, setUserId] = useState<string | null>(null);
     const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
     const { t, i18n } = useTranslation();
+    const { profile: passengerProfile, refreshProfile } = useAuth();
     const router = useRouter();
 
     const changeLanguage = (lng: string) => {
@@ -59,14 +67,19 @@ export default function HomeScreen() {
 
     useEffect(() => {
         initializeLocation();
+        refreshProfile?.();
     }, []);
 
     // Get current user on mount
     useEffect(() => {
         const getUser = async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                setUserId(user.id);
+            try {
+                const { data: { user } } = await supabase.auth.getUser();
+                if (user) {
+                    setUserId(user.id);
+                }
+            } catch (error) {
+                console.log('Error getting user:', error);
             }
         };
         getUser();
@@ -207,7 +220,14 @@ export default function HomeScreen() {
             // Turn off live location tracking but keep current location
             locationService.stopWatchingLocation();
             setLocationTracking(false);
-            // Keep showing the current location and drivers
+            
+            // If location sharing is active with a driver, stop it
+            if (shareLocation && userId && selectedDriverId) {
+                passengerService.stopSharing(userId, selectedDriverId).then(() => {
+                    setShareLocation(false);
+                    setSelectedDriverId(null);
+                });
+            }
         } else {
             // Turn on location tracking
             startLiveLocation();
@@ -215,9 +235,37 @@ export default function HomeScreen() {
         }
     };
 
+    // Auto-enable location tracking when nearby drivers are available
+    useEffect(() => {
+        if (nearbyDrivers.length > 0 && !locationTracking) {
+            startLiveLocation();
+            setLocationTracking(true);
+        }
+    }, [nearbyDrivers]);
     const toggleShareLocation = async () => {
         if (!userId) {
             Alert.alert('Error', 'Please sign in again');
+            return;
+        }
+
+        // Check if passenger has completed profile
+        const fullName = passengerProfile?.full_name || '';
+        const phone = passengerProfile?.phone || '';
+
+        if (!shareLocation && (!fullName.trim() || !phone.trim() || phone.trim().length !== 10)) {
+            let message = 'Please complete your profile before sharing your location:';
+            if (!fullName.trim()) message += '\n• Full Name';
+            if (!phone.trim()) message += '\n• Phone Number';
+            else if (phone.trim().length !== 10) message += '\n• Phone Number (must be 10 digits)';
+
+            Alert.alert(
+                'Profile Incomplete',
+                message,
+                [
+                    { text: 'Complete Profile', onPress: () => router.push('/(app)/passenger-profile') },
+                    { text: 'Cancel', style: 'cancel' }
+                ]
+            );
             return;
         }
 
@@ -330,6 +378,7 @@ export default function HomeScreen() {
                     }).filter((d: any) => d.distance_km <= 5)
                         .sort((a: any, b: any) => a.distance_km - b.distance_km));
                 } else {
+                    // When user location is not available, show drivers without distance sorting
                     setNearbyDrivers(drivers.map((d: any) => ({
                         driver_id: d.id,
                         distance_km: 0,
@@ -372,19 +421,46 @@ export default function HomeScreen() {
     }, []);
 
     const handleCallDriver = (driver: NearbyDriver) => {
-        Alert.alert(
-            'Call Driver',
-            `Call ${driver.profile?.full_name || 'Driver'}?`,
-            [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Call', onPress: () => Alert.alert('Calling...', 'Connecting to driver') },
-            ]
-        );
+        const phoneNumber = driver.profile?.phone;
+        if (!phoneNumber) {
+            Alert.alert('Error', 'Driver phone number not available');
+            return;
+        }
+        
+        const phoneUrl = `tel:${phoneNumber}`;
+        Linking.canOpenURL(phoneUrl).then((supported: boolean) => {
+            if (supported) {
+                Linking.openURL(phoneUrl);
+            } else {
+                Alert.alert('Error', 'Phone calling not supported on this device');
+            }
+        });
     };
 
     const handleShareLocationWithDriver = async (driver: NearbyDriver) => {
         if (!userId) {
             Alert.alert('Error', 'Please sign in again');
+            return;
+        }
+
+        // Check if passenger has completed profile
+        const fullName = passengerProfile?.full_name || '';
+        const phone = passengerProfile?.phone || '';
+
+        if (!fullName.trim() || !phone.trim() || phone.trim().length !== 10) {
+            let message = 'Please complete your profile before sharing your location:';
+            if (!fullName.trim()) message += '\n• Full Name';
+            if (!phone.trim()) message += '\n• Phone Number';
+            else if (phone.trim().length !== 10) message += '\n• Phone Number (must be 10 digits)';
+
+            Alert.alert(
+                'Profile Incomplete',
+                message,
+                [
+                    { text: 'Complete Profile', onPress: () => router.push('/(app)/passenger-profile') },
+                    { text: 'Cancel', style: 'cancel' }
+                ]
+            );
             return;
         }
 
@@ -407,21 +483,34 @@ export default function HomeScreen() {
             return;
         }
 
-        try {
-            await passengerService.updateLocation(
-                userId,
-                driver.driver_id,
-                userLocation.latitude,
-                userLocation.longitude,
-                0
-            );
-            setShareLocation(true);
-            setSelectedDriverId(driver.driver_id);
-            Alert.alert('Success', `Sharing location with ${driver.profile?.full_name || 'Driver'}`);
-        } catch (error) {
-            console.error('Error sharing location:', error);
-            Alert.alert('Error', 'Failed to share location');
-        }
+        // Show confirmation alert before sharing
+        Alert.alert(
+            t('passenger.shareLocation'),
+            `Do you want to share your location with ${driver.profile?.full_name || 'Driver'}?`,
+            [
+                { text: t('common.cancel'), style: 'cancel' },
+                {
+                    text: t('common.yes'),
+                    onPress: async () => {
+                        try {
+                            await passengerService.updateLocation(
+                                userId,
+                                driver.driver_id,
+                                userLocation.latitude,
+                                userLocation.longitude,
+                                0
+                            );
+                            setShareLocation(true);
+                            setSelectedDriverId(driver.driver_id);
+                            Alert.alert('Success', `Sharing location with ${driver.profile?.full_name || 'Driver'}`);
+                        } catch (error) {
+                            console.error('Error sharing location:', error);
+                            Alert.alert('Error', 'Failed to share location');
+                        }
+                    }
+                }
+            ]
+        );
     };
 
     const formatDistance = (distanceKm: number): string => {
@@ -434,8 +523,7 @@ export default function HomeScreen() {
         return (
             <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color="#FFD700" />
-                <Text style={styles.loadingText}>{t('passenger.gettingLocation')}</Text>
-                <Text style={styles.loadingSubtext}>{t('passenger.findingAutos')}</Text>
+                <Text style={styles.loadingText}>{t('passenger.findingAutos')}</Text>
             </View>
         );
     }
@@ -448,6 +536,7 @@ export default function HomeScreen() {
             />
             <ScrollView
                 style={styles.content}
+                contentContainerStyle={styles.scrollContent}
                 refreshControl={
                     <RefreshControl
                         refreshing={refreshing}
@@ -457,8 +546,8 @@ export default function HomeScreen() {
                     />
                 }
             >
-                {/* Language Switcher */}
-                <View style={styles.languageToggle}>
+
+                <View style={[styles.languageToggle, { alignSelf: 'center', marginTop: 10 }]}>
                     <TouchableOpacity
                         style={[styles.langButton, i18n.language === 'en' && styles.langButtonActive]}
                         onPress={() => changeLanguage('en')}
@@ -473,12 +562,15 @@ export default function HomeScreen() {
                     </TouchableOpacity>
                 </View>
 
+
                 {/* Location Status */}
-                <View style={styles.locationCard}>
+                <Animated.View entering={FadeInUp.delay(400)} style={styles.locationCard}>
                     <View style={styles.locationHeader}>
-                        <View style={styles.statusDot} />
-                        <Text style={styles.locationTitle}>{t('passenger.yourLocation')}</Text>
-                        {locationLoading && <ActivityIndicator size="small" color="#FFD700" />}
+                        <View style={styles.statusContainer}>
+                            <View style={[styles.statusDot, { backgroundColor: locationTracking ? '#22C55E' : '#9CA3AF' }]} />
+                            <Text style={styles.locationTitle}>{t('passenger.yourLocation')}</Text>
+                        </View>
+                        {locationLoading && <ActivityIndicator size="small" color="#FFD700" style={{ marginRight: 10 }} />}
                         <Switch
                             value={locationTracking}
                             onValueChange={toggleLocationTracking}
@@ -490,93 +582,129 @@ export default function HomeScreen() {
                     {locationError ? (
                         <Text style={styles.locationError}>{locationError}</Text>
                     ) : userLocation ? (
-                        <Text style={styles.locationText}>
-                            Lat: {userLocation.latitude.toFixed(4)}, Lon: {userLocation.longitude.toFixed(4)}
-                        </Text>
+                        <TouchableOpacity onPress={initializeLocation}>
+                            <Text style={styles.locationText} numberOfLines={1}>
+                                {userLocation.latitude.toFixed(4)}, {userLocation.longitude.toFixed(4)} • {t('passenger.refreshLocation')}
+                            </Text>
+                        </TouchableOpacity>
                     ) : null}
-
-                    <TouchableOpacity
-                        style={styles.refreshButton}
-                        onPress={initializeLocation}
-                    >
-                        <Text style={styles.refreshButtonText}>{t('passenger.refreshLocation')}</Text>
-                    </TouchableOpacity>
-                </View>
+                </Animated.View>
 
                 {/* Available Autos Section */}
-                <Text style={styles.sectionTitle}>{t('passenger.availableAutos')}</Text>
+                {locationTracking && (
+                    <View style={styles.driversSection}>
+                        <View style={styles.sectionHeader}>
+                            <Text style={styles.sectionTitle}>{t('passenger.availableAutos')}</Text>
+                            <View style={styles.countBadge}>
+                                <Text style={styles.countText}>{nearbyDrivers.length}</Text>
+                            </View>
+                        </View>
 
-                {nearbyDrivers.length === 0 ? (
-                    <View style={styles.emptyContainer}>
-                        <Ionicons name="car-sport-outline" size={64} color="#FFD700" />
-                        <Text style={styles.emptyText}>{t('passenger.noAutos')}</Text>
-                    </View>
-                ) : (
-                    nearbyDrivers.map((driver) => (
-                        <TouchableOpacity
-                            key={driver.driver_id}
-                            style={styles.driverCard}
-                            onPress={() => handleCallDriver(driver)}
-                        >
-                            <View style={styles.driverInfo}>
-                                <View style={styles.driverAvatar}>
-                                    <Text style={styles.driverAvatarText}>
-                                        {driver.profile?.full_name ? driver.profile.full_name.charAt(0).toUpperCase() : 'D'}
-                                    </Text>
-                                </View>
-                                <View style={styles.driverDetails}>
-                                    <Text style={styles.driverName}>
-                                        {driver.profile?.full_name || 'Driver'}
-                                    </Text>
-                                    <Text style={styles.vehicleNumber}>
-                                        {driver.profile?.vehicle_number || 'Auto'} • {driver.distance_km > 0 ? `${driver.distance_km.toFixed(1)} km` : 'Nearby'}
-                                    </Text>
-                                    <View style={styles.driverMeta}>
-                                        <View style={styles.statusContainer}>
-                                            <View style={styles.statusDot} />
-                                            <Text style={styles.status}>{t('passenger.available')}</Text>
+                        {nearbyDrivers.length === 0 ? (
+                            <Animated.View entering={FadeInUp} style={styles.emptyContainer}>
+                                <Ionicons name="car-sport-outline" size={64} color="#333" />
+                                <Text style={styles.emptyText}>{t('passenger.noAutos')}</Text>
+                                <TouchableOpacity style={styles.refreshBtn} onPress={onRefresh}>
+                                    <Text style={styles.refreshBtnText}>{t('Refresh')}</Text>
+                                </TouchableOpacity>
+                            </Animated.View>
+                        ) : (
+                            nearbyDrivers.map((driver, index) => (
+                                <Animated.View 
+                                    key={driver.driver_id}
+                                    entering={FadeInUp.delay(500 + (index * 100))}
+
+                                >
+                                    <TouchableOpacity
+                                        style={styles.driverCard}
+                                        onPress={() => handleCallDriver(driver)}
+                                        activeOpacity={0.7}
+                                    >
+                                        <View style={styles.driverInfo}>
+                                            <View style={styles.driverAvatar}>
+                                                <Text style={styles.driverAvatarText}>
+                                                    {driver.profile?.full_name ? driver.profile.full_name.charAt(0).toUpperCase() : 'D'}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.driverDetails}>
+                                                <Text style={styles.driverName}>
+                                                    {driver.profile?.full_name || 'Driver'}
+                                                </Text>
+                                                <Text style={styles.vehicleNumber}>
+                                                    {driver.profile?.vehicle_number || 'Auto'} • {driver.profile?.vehicle_model || 'Standard'}
+                                                </Text>
+                                                <View style={styles.driverMeta}>
+                                                    <Ionicons name="location-sharp" size={14} color="#FFD700" />
+                                                    <Text style={styles.distanceText}>
+                                                        {formatDistance(driver.distance_km)} {t('common.away')}
+                                                    </Text>
+                                                </View>
+                                            </View>
                                         </View>
-                                        <Text style={styles.distance}>
-                                            {formatDistance(driver.distance_km)}
-                                        </Text>
-                                    </View>
-                                </View>
-                            </View>
-                            <View style={styles.driverActions}>
-                                <TouchableOpacity
-                                    style={[styles.actionButton, styles.shareButton, selectedDriverId === driver.driver_id && styles.shareButtonActive]}
-                                    onPress={() => handleShareLocationWithDriver(driver)}
-                                >
-                                    <Ionicons
-                                        name={selectedDriverId === driver.driver_id ? "location" : "location-outline"}
-                                        size={18}
-                                        color={selectedDriverId === driver.driver_id ? "#22C55E" : "#fff"}
-                                    />
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    style={[styles.actionButton, styles.callButton]}
-                                    onPress={() => handleCallDriver(driver)}
-                                >
-                                    <Ionicons name="call" size={20} color="#121212" />
-                                </TouchableOpacity>
-                            </View>
-                        </TouchableOpacity>
-                    ))
+                                        <View style={styles.driverActions}>
+                                            <TouchableOpacity
+                                                style={[styles.actionButton, styles.shareButton, selectedDriverId === driver.driver_id && styles.shareButtonActive]}
+                                                onPress={() => handleShareLocationWithDriver(driver)}
+                                            >
+                                                <Ionicons
+                                                    name={selectedDriverId === driver.driver_id ? "location" : "location-outline"}
+                                                    size={18}
+                                                    color={selectedDriverId === driver.driver_id ? "#22C55E" : "#fff"}
+                                                />
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={[styles.actionButton, styles.callButton]}
+                                                onPress={() => handleCallDriver(driver)}
+                                            >
+                                                <Ionicons name="call" size={20} color="#121212" />
+                                            </TouchableOpacity>
+                                        </View>
+                                    </TouchableOpacity>
+                                </Animated.View>
+                            ))
+                        )}
+                    </View>
                 )}
             </ScrollView>
+
+            <BottomTabs language={i18n.language as 'en' | 'ml'} role="passenger" />
         </SafeAreaView>
     );
 }
+
+const mapStyle = [
+    { "elementType": "geometry", "stylers": [{ "color": "#242f3e" }] },
+    { "elementType": "labels.text.fill", "stylers": [{ "color": "#746855" }] },
+    { "elementType": "labels.text.stroke", "stylers": [{ "color": "#242f3e" }] },
+    { "featureType": "administrative.locality", "elementType": "labels.text.fill", "stylers": [{ "color": "#d59563" }] },
+    { "featureType": "poi", "elementType": "labels.text.fill", "stylers": [{ "color": "#d59563" }] },
+    { "featureType": "poi.park", "elementType": "geometry", "stylers": [{ "color": "#263c3f" }] },
+    { "featureType": "poi.park", "elementType": "labels.text.fill", "stylers": [{ "color": "#6b9a76" }] },
+    { "featureType": "road", "elementType": "geometry", "stylers": [{ "color": "#38414e" }] },
+    { "featureType": "road", "elementType": "geometry.stroke", "stylers": [{ "color": "#212a37" }] },
+    { "featureType": "road", "elementType": "labels.text.fill", "stylers": [{ "color": "#9ca5b3" }] },
+    { "featureType": "road.highway", "elementType": "geometry", "stylers": [{ "color": "#746855" }] },
+    { "featureType": "road.highway", "elementType": "geometry.stroke", "stylers": [{ "color": "#1f282d" }] },
+    { "featureType": "road.highway", "elementType": "labels.text.fill", "stylers": [{ "color": "#f3d19c" }] },
+    { "featureType": "transit", "elementType": "geometry", "stylers": [{ "color": "#2f3948" }] },
+    { "featureType": "transit.station", "elementType": "labels.text.fill", "stylers": [{ "color": "#d59563" }] },
+    { "featureType": "water", "elementType": "geometry", "stylers": [{ "color": "#17263c" }] },
+    { "featureType": "water", "elementType": "labels.text.fill", "stylers": [{ "color": "#515c6d" }] },
+    { "featureType": "water", "elementType": "labels.text.stroke", "stylers": [{ "color": "#17263c" }] }
+];
 
 const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#121212',
     },
+    scrollContent: {
+        paddingBottom: verticalScale(120),
+    },
     content: {
         flex: 1,
-        padding: scale(24),
     },
+
     loadingContainer: {
         flex: 1,
         justifyContent: 'center',
@@ -584,126 +712,100 @@ const styles = StyleSheet.create({
         backgroundColor: '#121212',
     },
     loadingText: {
-        marginTop: verticalScale(12),
+        marginTop: verticalScale(16),
         fontSize: fontScale(16),
         color: '#FFD700',
-    },
-    loadingSubtext: {
-        marginTop: verticalScale(4),
-        fontSize: fontScale(14),
-        color: '#888',
-    },
-    header: {
-        alignItems: 'center',
-        marginBottom: verticalScale(24),
-    },
-    title: {
-        fontSize: fontScale(28),
-        fontWeight: 'bold',
-        color: '#fff',
-        textAlign: 'center',
-    },
-    subtitle: {
-        fontSize: fontScale(14),
-        color: '#FFD700',
-        textAlign: 'center',
-        marginTop: verticalScale(8),
+        fontWeight: '800',
+        letterSpacing: 0.5,
     },
     locationCard: {
         backgroundColor: '#1E1E1E',
-        padding: scale(16),
-        borderRadius: scale(16),
-        marginBottom: verticalScale(24),
+        marginHorizontal: scale(20),
+        marginTop: verticalScale(-40),
+        padding: scale(20),
+        borderRadius: scale(24),
         borderWidth: 1,
-        borderColor: '#333333',
-    },
-    shareLocationCard: {
-        backgroundColor: '#1E1E1E',
-        padding: scale(16),
-        borderRadius: scale(16),
-        marginBottom: verticalScale(16),
-        borderWidth: 2,
-        borderColor: '#FFD700',
-    },
-    shareLocationHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-    },
-    shareLocationInfo: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        flex: 1,
-    },
-    shareLocationText: {
-        marginLeft: scale(12),
-        flex: 1,
-    },
-    shareLocationTitle: {
-        fontSize: fontScale(16),
-        fontWeight: '600',
-        color: '#fff',
-    },
-    shareLocationSubtitle: {
-        fontSize: fontScale(12),
-        color: '#9CA3AF',
-        marginTop: verticalScale(2),
+        borderColor: '#262626',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 12 },
+        shadowOpacity: 0.4,
+        shadowRadius: 24,
+        elevation: 12,
     },
     locationHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: verticalScale(8),
+        justifyContent: 'space-between',
+        marginBottom: verticalScale(10),
     },
-    locationIcon: {
-        fontSize: fontScale(20),
-        marginRight: scale(8),
+    statusContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    statusDot: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        marginRight: 8,
     },
     locationTitle: {
-        fontSize: fontScale(16),
-        fontWeight: '600',
+        fontSize: fontScale(15),
+        fontWeight: '700',
         color: '#fff',
-        flex: 1,
     },
     locationText: {
-        fontSize: fontScale(13),
+        fontSize: fontScale(14),
         color: '#9CA3AF',
-        fontFamily: 'monospace',
-        marginBottom: verticalScale(12),
+        marginTop: 4,
+        fontWeight: '500',
     },
     locationError: {
         fontSize: fontScale(13),
         color: '#EF4444',
-        marginBottom: verticalScale(12),
+        marginTop: 4,
     },
-    refreshButton: {
-        backgroundColor: '#2D2D2D',
-        padding: scale(10),
-        borderRadius: scale(8),
+    driversSection: {
+        paddingHorizontal: scale(20),
+        marginTop: verticalScale(28),
+    },
+    sectionHeader: {
+        flexDirection: 'row',
         alignItems: 'center',
-    },
-    refreshButtonText: {
-        color: '#FFD700',
-        fontSize: fontScale(14),
-        fontWeight: '500',
+        justifyContent: 'space-between',
+        marginBottom: verticalScale(20),
     },
     sectionTitle: {
-        fontSize: fontScale(16),
-        fontWeight: '600',
-        color: '#888',
-        marginBottom: verticalScale(16),
-        textTransform: 'uppercase',
-        letterSpacing: 1,
+        fontSize: fontScale(20),
+        fontWeight: '900',
+        color: '#fff',
+        letterSpacing: -0.8,
+    },
+    countBadge: {
+        backgroundColor: '#2D2D2D',
+        paddingHorizontal: 12,
+        paddingVertical: 4,
+        borderRadius: 14,
+    },
+    countText: {
+        color: '#FFD700',
+        fontSize: fontScale(12),
+        fontWeight: '800',
     },
     driverCard: {
         backgroundColor: '#1E1E1E',
-        padding: scale(16),
-        borderRadius: scale(16),
-        marginBottom: verticalScale(12),
+        padding: scale(18),
+        borderRadius: scale(28),
+        marginBottom: verticalScale(16),
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: '#333333',
+        borderColor: '#262626',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+        elevation: 4,
     },
     driverInfo: {
         flex: 1,
@@ -711,142 +813,124 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     driverAvatar: {
-        width: scale(48),
-        height: scale(48),
-        borderRadius: scale(24),
+        width: scale(60),
+        height: scale(60),
+        borderRadius: scale(22),
         backgroundColor: '#FFD700',
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: scale(12),
+        marginRight: scale(16),
     },
     driverAvatarText: {
-        fontSize: fontScale(20),
-        fontWeight: 'bold',
+        fontSize: fontScale(24),
+        fontWeight: '900',
         color: '#121212',
     },
     driverDetails: {
         flex: 1,
     },
     driverName: {
-        fontSize: fontScale(16),
-        fontWeight: '600',
+        fontSize: fontScale(17),
+        fontWeight: '800',
         color: '#fff',
     },
     vehicleNumber: {
-        fontSize: fontScale(14),
+        fontSize: fontScale(13),
         color: '#9CA3AF',
-        marginTop: verticalScale(2),
+        marginTop: verticalScale(3),
+        fontWeight: '500',
     },
     driverMeta: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginTop: verticalScale(4),
+        marginTop: verticalScale(8),
     },
-    statusContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginRight: scale(12),
-    },
-    statusDot: {
-        width: scale(8),
-        height: scale(8),
-        borderRadius: scale(4),
-        backgroundColor: '#FFD700',
-        marginRight: scale(6),
-    },
-    status: {
-        fontSize: fontScale(12),
+    distanceText: {
+        fontSize: fontScale(13),
         color: '#FFD700',
-        fontWeight: '500',
-    },
-    distance: {
-        fontSize: fontScale(12),
-        color: '#9CA3AF',
+        fontWeight: '700',
+        marginLeft: 6,
     },
     driverActions: {
         flexDirection: 'row',
-        gap: scale(8),
+        gap: scale(12),
     },
     actionButton: {
-        paddingHorizontal: scale(14),
-        paddingVertical: verticalScale(10),
-        borderRadius: scale(10),
-        flexDirection: 'row',
+        width: scale(44),
+        height: scale(44),
+        borderRadius: scale(16),
         alignItems: 'center',
         justifyContent: 'center',
     },
     shareButton: {
-        backgroundColor: '#22C55E',
+        backgroundColor: '#2D2D2D',
+        borderWidth: 1,
+        borderColor: '#333',
     },
     shareButtonActive: {
-        backgroundColor: '#fff',
-        borderWidth: 2,
+        backgroundColor: 'rgba(34, 197, 94, 0.2)',
         borderColor: '#22C55E',
     },
     callButton: {
         backgroundColor: '#FFD700',
-        paddingHorizontal: scale(14),
-        paddingVertical: verticalScale(10),
-        borderRadius: scale(10),
-        alignItems: 'center',
-        justifyContent: 'center',
+        shadowColor: '#FFD700',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 6,
     },
     emptyContainer: {
         alignItems: 'center',
-        padding: scale(40),
+        padding: scale(60),
+        backgroundColor: '#1E1E1E',
+        borderRadius: scale(32),
+        marginTop: verticalScale(10),
+        borderWidth: 1,
+        borderColor: '#262626',
     },
     emptyText: {
-        fontSize: fontScale(16),
-        color: '#fff',
+        fontSize: fontScale(15),
+        color: '#666',
         textAlign: 'center',
+        marginTop: verticalScale(16),
+        fontWeight: '500',
     },
-    emptySubtext: {
-        fontSize: fontScale(14),
+    refreshBtn: {
+        marginTop: verticalScale(24),
+        backgroundColor: '#2D2D2D',
+        paddingHorizontal: 24,
+        paddingVertical: 12,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#333',
+    },
+    refreshBtnText: {
         color: '#FFD700',
-        textAlign: 'center',
-        marginTop: verticalScale(4),
+        fontWeight: '800',
+        fontSize: fontScale(14),
     },
     languageToggle: {
         flexDirection: 'row',
-        backgroundColor: '#1E1E1E',
-        borderRadius: scale(6),
-        padding: scale(2),
-        marginBottom: verticalScale(12),
-        alignSelf: 'center',
+        backgroundColor: 'rgba(30, 30, 30, 0.85)',
+        borderRadius: 14,
+        padding: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.1)',
     },
     langButton: {
-        paddingHorizontal: scale(10),
-        paddingVertical: verticalScale(6),
-        borderRadius: scale(4),
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 10,
     },
     langButtonActive: {
         backgroundColor: '#FFD700',
     },
     langText: {
         fontSize: fontScale(12),
-        fontWeight: '600',
-        color: '#888',
+        fontWeight: '800',
+        color: '#fff',
     },
     langTextActive: {
         color: '#121212',
-    },
-    signOutButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#1E1E1E',
-        paddingVertical: verticalScale(16),
-        paddingHorizontal: scale(24),
-        borderRadius: scale(12),
-        marginTop: verticalScale(24),
-        marginBottom: verticalScale(40),
-        borderWidth: 1,
-        borderColor: '#FF4444',
-    },
-    signOutText: {
-        color: '#FF4444',
-        fontSize: fontScale(16),
-        fontWeight: '600',
-        marginLeft: scale(8),
     },
 });

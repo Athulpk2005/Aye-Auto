@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { scale, fontScale, verticalScale } from '../constants/dimensions';
@@ -67,12 +67,12 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingHorizontal: scale(16),
-        paddingTop: verticalScale(40),
-        paddingBottom: verticalScale(8),
+        paddingHorizontal: scale(24),
+        paddingTop: Platform.OS === 'ios' ? verticalScale(48) : verticalScale(24),
+        paddingBottom: verticalScale(20),
         borderBottomWidth: 1,
-        borderBottomColor: '#333',
-        minHeight: verticalScale(70),
+        borderBottomColor: '#262626',
+        backgroundColor: '#121212',
     },
     leftSection: {
         flexDirection: 'row',
@@ -80,12 +80,26 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     backButton: {
-        marginRight: scale(8),
-        padding: scale(4),
+        marginRight: scale(16),
+        width: scale(44),
+        height: scale(44),
+        borderRadius: scale(14),
+        backgroundColor: '#1E1E1E',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: '#262626',
     },
     menuButton: {
-        marginRight: scale(8),
-        padding: scale(4),
+        marginRight: scale(16),
+        width: scale(44),
+        height: scale(44),
+        borderRadius: scale(14),
+        backgroundColor: '#1E1E1E',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: '#262626',
     },
     titleContainer: {
         flex: 1,
@@ -93,17 +107,20 @@ const styles = StyleSheet.create({
     },
     title: {
         fontSize: fontScale(24),
-        fontWeight: 'bold',
+        fontWeight: '900',
+        letterSpacing: -0.8,
     },
     subtitle: {
-        fontSize: fontScale(12),
-        color: '#888',
-        marginTop: verticalScale(1),
+        fontSize: fontScale(13),
+        color: '#FFD700',
+        opacity: 0.9,
+        fontWeight: '700',
+        marginTop: verticalScale(2),
+        letterSpacing: 0.2,
     },
     rightSection: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
         gap: scale(12),
     },
 });

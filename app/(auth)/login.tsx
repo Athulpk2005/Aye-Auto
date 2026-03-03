@@ -1,67 +1,32 @@
 import { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, Image, KeyboardAvoidingView, Platform, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import Animated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
 import { supabase } from '../../backend/lib/supabase';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../i18n';
+import { scale, verticalScale, fontScale } from '../../constants/dimensions';
 
-// Language translations
-const translations = {
-    en: {
-        title: 'Aye Auto',
-        subtitle: 'അയ് ഓട്ടോ',
-        signIn: 'Sign In',
-        signUp: 'Sign Up',
-        signInSubtext: 'Welcome back! Please sign in',
-        signUpSubtext: 'Create your account to get started',
-        email: 'Email',
-        emailPlaceholder: 'Enter your email',
-        password: 'Password',
-        passwordPlaceholder: 'Enter password',
-        signInButton: 'Sign In',
-        signUpButton: 'Sign Up',
-        alreadyAccount: 'Already have an account? Sign In',
-        noAccount: "Don't have an account? Sign Up",
-        iAmA: 'I am a:',
-        passenger: '🚶 Passenger',
-        driver: '🚗 Driver',
-    },
-    ml: {
-        title: 'അയ് ഓട്ടോയുടെ ആപ്പ്',
-        subtitle: 'Aye Auto',
-        signIn: 'സൈൻ ഇന്റെ',
-        signUp: 'സൈൻ അപ്പ്',
-        signInSubtext: 'തിരിച്ച് വരവിനായി സ്വാഗതം',
-        signUpSubtext: 'അക്കൗണ്ട് സൃഷ്ടിക്കാനായി രജിസ്റ്റർ ചെയ്യുക',
-        email: 'ഇമെയിൽ',
-        emailPlaceholder: 'ഇമെയിൽ രജിസ്റ്റർ ചെയ്യുക',
-        password: 'പാസ്‌വേഡ്',
-        passwordPlaceholder: 'പാസ്‌വേഡ് നൽകുക',
-        signInButton: 'പ്രവേശിക്കുക',
-        signUpButton: 'രജിസ്റ്റർ ചെയ്യുക',
-        alreadyAccount: 'ഇതിനകം അക്കൗണ്ട് ഉണ്ടോ? പ്രവേശിക്കുക',
-        noAccount: 'അക്കൗണ്ട് ഇല്ലേ? രജിസ്റ്റർ ചെയ്യുക',
-        iAmA: 'ഞാനൊരു:',
-        passenger: '🚶 യാത്രക്കാരൻ',
-        driver: '🚗 ഡ്രൈവറിന്റെ',
-    },
-};
+const { width } = Dimensions.get('window');
 
 export default function LoginScreen() {
+    const { t } = useTranslation();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [isSignUp, setIsSignUp] = useState(false);
-    const [language, setLanguage] = useState<'en' | 'ml'>('en');
+    const [showPassword, setShowPassword] = useState(false);
+    const [language, setLanguage] = useState<'en' | 'ml'>(i18n.language as 'en' | 'ml');
     const router = useRouter();
-
-    const t = translations[language];
 
     // User type state for signup
     const [userType, setUserType] = useState<'passenger' | 'driver'>('passenger');
 
     const handleLogin = async () => {
         if (!email || !password) {
-            Alert.alert('Error', 'Please enter email and password');
+            Alert.alert(t('common.error'), t('auth.enterEmailPassword'));
             return;
         }
 
@@ -94,7 +59,7 @@ export default function LoginScreen() {
                 }
             }
         } catch (error: any) {
-            Alert.alert('Error', error.message || 'Login failed');
+            Alert.alert(t('common.error'), error.message || t('auth.loginFailed'));
         } finally {
             setLoading(false);
         }
@@ -102,12 +67,12 @@ export default function LoginScreen() {
 
     const handleSignUp = async () => {
         if (!email || !password) {
-            Alert.alert('Error', 'Please enter email and password');
+            Alert.alert(t('common.error'), t('auth.enterEmailPassword'));
             return;
         }
 
         if (password.length < 6) {
-            Alert.alert('Error', 'Password must be at least 6 characters');
+            Alert.alert(t('common.error'), t('auth.passwordLength'));
             return;
         }
 
@@ -126,11 +91,11 @@ export default function LoginScreen() {
 
             if (error) throw error;
 
-            Alert.alert('Success', 'Account created! Please sign in.', [
-                { text: 'OK', onPress: () => setIsSignUp(false) }
+            Alert.alert(t('common.success'), t('auth.accountCreated'), [
+                { text: t('common.ok'), onPress: () => setIsSignUp(false) }
             ]);
         } catch (error: any) {
-            Alert.alert('Error', error.message || 'Signup failed');
+            Alert.alert(t('common.error'), error.message || t('auth.signupFailed'));
         } finally {
             setLoading(false);
         }
@@ -150,38 +115,48 @@ export default function LoginScreen() {
                         resizeMode="contain"
                     />
 
-                    <Text style={styles.title}>{t.title}</Text>
-                    <Text style={styles.subtitle}>{t.subtitle}</Text>
-
+                    <Text style={styles.title}>{t('auth.title')}</Text>
                     {/* Dynamic Heading for Sign In / Sign Up */}
                     <View style={styles.headingContainer}>
                         <Text style={styles.heading}>
-                            {isSignUp ? t.signUp : t.signIn}
+                            {isSignUp ? t('auth.signUp') : t('auth.signIn')}
                         </Text>
                         <Text style={styles.headingSubtext}>
-                            {isSignUp ? t.signUpSubtext : t.signInSubtext}
+                            {isSignUp ? t('auth.signUpSubtext') : t('auth.signInSubtext')}
                         </Text>
                     </View>
 
                     {/* User Type Toggle - Only show for Sign Up */}
                     {isSignUp && (
                         <View style={styles.userTypeContainer}>
-                            <Text style={styles.userTypeLabel}>{t.iAmA}</Text>
+                            <Text style={styles.userTypeLabel}>{t('auth.iAmA')}</Text>
                             <View style={styles.userTypeButtons}>
                                 <TouchableOpacity
                                     style={[styles.userTypeButton, userType === 'passenger' && styles.userTypeButtonActive]}
                                     onPress={() => setUserType('passenger')}
                                 >
+                                    <Ionicons
+                                        name="person-outline"
+                                        size={18}
+                                        color={userType === 'passenger' ? '#FFD700' : '#9CA3AF'}
+                                        style={{ marginRight: 6 }}
+                                    />
                                     <Text style={[styles.userTypeText, userType === 'passenger' && styles.userTypeTextActive]}>
-                                        {t.passenger}
+                                        {t('auth.passenger')}
                                     </Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity
                                     style={[styles.userTypeButton, userType === 'driver' && styles.userTypeButtonActive]}
                                     onPress={() => setUserType('driver')}
                                 >
+                                    <Ionicons
+                                        name="car-outline"
+                                        size={18}
+                                        color={userType === 'driver' ? '#FFD700' : '#9CA3AF'}
+                                        style={{ marginRight: 6 }}
+                                    />
                                     <Text style={[styles.userTypeText, userType === 'driver' && styles.userTypeTextActive]}>
-                                        {t.driver}
+                                        {t('auth.driver')}
                                     </Text>
                                 </TouchableOpacity>
                             </View>
@@ -189,10 +164,10 @@ export default function LoginScreen() {
                     )}
 
                     <View style={styles.form}>
-                        <Text style={styles.label}>{t.email}</Text>
+                        <Text style={styles.label}>{t('auth.email')}</Text>
                         <TextInput
                             style={styles.input}
-                            placeholder={t.emailPlaceholder}
+                            placeholder={t('auth.emailPlaceholder')}
                             placeholderTextColor="#6B7280"
                             value={email}
                             onChangeText={setEmail}
@@ -201,15 +176,27 @@ export default function LoginScreen() {
                             autoCorrect={false}
                         />
 
-                        <Text style={styles.label}>{t.password}</Text>
-                        <TextInput
-                            style={styles.input}
-                            placeholder={t.passwordPlaceholder}
-                            placeholderTextColor="#6B7280"
-                            value={password}
-                            onChangeText={setPassword}
-                            secureTextEntry
-                        />
+                        <Text style={styles.label}>{t('auth.password')}</Text>
+                        <View style={styles.passwordContainer}>
+                            <TextInput
+                                style={styles.passwordInput}
+                                placeholder={t('auth.passwordPlaceholder')}
+                                placeholderTextColor="#6B7280"
+                                value={password}
+                                onChangeText={setPassword}
+                                secureTextEntry={!showPassword}
+                            />
+                            <TouchableOpacity
+                                style={styles.eyeButton}
+                                onPress={() => setShowPassword(!showPassword)}
+                            >
+                                <Ionicons
+                                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                                    size={22}
+                                    color="#9CA3AF"
+                                />
+                            </TouchableOpacity>
+                        </View>
 
                         <TouchableOpacity
                             style={[styles.button, loading && styles.buttonDisabled]}
@@ -220,7 +207,7 @@ export default function LoginScreen() {
                                 <ActivityIndicator color="#fff" />
                             ) : (
                                 <Text style={styles.buttonText}>
-                                    {isSignUp ? t.signUpButton : t.signInButton}
+                                    {isSignUp ? t('auth.signUpButton') : t('auth.signInButton')}
                                 </Text>
                             )}
                         </TouchableOpacity>
@@ -230,21 +217,30 @@ export default function LoginScreen() {
                             onPress={() => setIsSignUp(!isSignUp)}
                         >
                             <Text style={styles.switchText}>
-                                {isSignUp ? t.alreadyAccount : t.noAccount}
+                                {isSignUp ? t('auth.alreadyAccount') : t('auth.noAccount').split('?')[0]}?
+                            </Text>
+                            <Text style={styles.switchButtonText}>
+                                {isSignUp ? t('auth.signIn') : t('auth.signUp')}
                             </Text>
                         </TouchableOpacity>
                     </View>
 
                     <View style={styles.languageToggle}>
                         <TouchableOpacity
-                            onPress={() => setLanguage('en')}
+                            onPress={() => {
+                                setLanguage('en');
+                                i18n.changeLanguage('en');
+                            }}
                             style={language === 'en' ? styles.langActive : null}
                         >
                             <Text style={[styles.langText, language === 'en' && styles.langTextActive]}>English</Text>
                         </TouchableOpacity>
                         <Text style={styles.langDivider}> | </Text>
                         <TouchableOpacity
-                            onPress={() => setLanguage('ml')}
+                            onPress={() => {
+                                setLanguage('ml');
+                                i18n.changeLanguage('ml');
+                            }}
                             style={language === 'ml' ? styles.langActive : null}
                         >
                             <Text style={[styles.langText, language === 'ml' && styles.langTextActive]}>മലയാളം</Text>
@@ -264,160 +260,218 @@ const styles = StyleSheet.create({
     keyboardView: {
         flex: 1,
     },
-    scrollContent: {
-        flexGrow: 1,
-        justifyContent: 'center',
-        paddingVertical: 24,
-    },
     content: {
         flex: 1,
-        paddingHorizontal: 24,
-        paddingTop: 80,
-        paddingBottom: 100,
-        justifyContent: 'center',
+        paddingHorizontal: scale(28),
+        paddingTop: verticalScale(40),
+        paddingBottom: verticalScale(20),
     },
     logo: {
-        width: 140,
-        height: 140,
+        width: scale(100),
+        height: scale(100),
         alignSelf: 'center',
-        marginBottom: 16,
+        marginBottom: verticalScale(8),
     },
     title: {
-        fontSize: 32,
-        fontWeight: 'bold',
-        textAlign: 'center',
+        fontSize: fontScale(32),
+        fontWeight: '900',
         color: '#FFD700',
-        marginBottom: 8,
+        textAlign: 'center',
+        letterSpacing: -1,
     },
     subtitle: {
-        fontSize: 18,
-        textAlign: 'center',
+        fontSize: fontScale(14),
         color: '#9CA3AF',
-        marginBottom: 32,
+        textAlign: 'center',
+        marginTop: verticalScale(4),
+        fontWeight: '500',
     },
     headingContainer: {
-        backgroundColor: '#1E1E1E',
-        padding: 20,
-        borderRadius: 16,
-        marginBottom: 20,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: '#333333',
+        marginTop: verticalScale(32),
+        marginBottom: verticalScale(24),
     },
     heading: {
-        fontSize: 24,
-        fontWeight: 'bold',
-        color: '#FFD700',
-        marginBottom: 4,
+        fontSize: fontScale(24),
+        fontWeight: '800',
+        color: '#FFFFFF',
+        letterSpacing: -0.5,
     },
     headingSubtext: {
-        fontSize: 14,
+        fontSize: fontScale(14),
         color: '#9CA3AF',
+        marginTop: 4,
+        fontWeight: '500',
     },
     form: {
         backgroundColor: '#1E1E1E',
-        padding: 24,
-        borderRadius: 20,
+        padding: scale(24),
+        borderRadius: scale(28),
         borderWidth: 1,
-        borderColor: '#333333',
+        borderColor: '#262626',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.3,
+        shadowRadius: 20,
+        elevation: 10,
     },
-    label: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: '#D1D5DB',
-        marginBottom: 8,
-    },
-    input: {
-        backgroundColor: '#2D2D2D',
-        padding: 16,
-        borderRadius: 12,
-        fontSize: 16,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: '#404040',
-        color: '#FFFFFF',
-    },
-    button: {
-        backgroundColor: '#FFD700',
-        padding: 16,
-        borderRadius: 12,
-        alignItems: 'center',
-        marginTop: 8,
-    },
-    // User Type Toggle Styles
     userTypeContainer: {
-        marginBottom: 20,
+        marginBottom: verticalScale(20),
     },
     userTypeLabel: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: '#D1D5DB',
-        marginBottom: 12,
-        textAlign: 'center',
+        fontSize: fontScale(13),
+        fontWeight: '700',
+        color: '#9CA3AF',
+        marginBottom: 10,
+        textTransform: 'uppercase',
+        letterSpacing: 1,
     },
     userTypeButtons: {
         flexDirection: 'row',
-        justifyContent: 'center',
-        gap: 12,
+        gap: scale(12),
     },
     userTypeButton: {
         flex: 1,
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-        borderRadius: 12,
-        backgroundColor: '#2D2D2D',
-        borderWidth: 2,
-        borderColor: '#404040',
+        flexDirection: 'row',
         alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#2D2D2D',
+        paddingVertical: 12,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#333',
     },
     userTypeButtonActive: {
-        backgroundColor: '#2D2D2D',
+        backgroundColor: 'rgba(255, 215, 0, 0.1)',
         borderColor: '#FFD700',
     },
     userTypeText: {
-        fontSize: 14,
+        fontSize: fontScale(14),
         fontWeight: '600',
         color: '#9CA3AF',
     },
     userTypeTextActive: {
         color: '#FFD700',
+        fontWeight: '700',
+    },
+    label: {
+        fontSize: fontScale(13),
+        fontWeight: '700',
+        color: '#9CA3AF',
+        marginBottom: 8,
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
+    },
+    input: {
+        backgroundColor: '#2D2D2D',
+        borderRadius: 12,
+        padding: 14,
+        color: '#fff',
+        fontSize: fontScale(15),
+        marginBottom: verticalScale(20),
+        borderWidth: 1,
+        borderColor: '#333',
+    },
+    passwordContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#2D2D2D',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#333',
+        marginBottom: verticalScale(24),
+    },
+    passwordInput: {
+        flex: 1,
+        padding: 14,
+        color: '#fff',
+        fontSize: fontScale(15),
+    },
+    eyeButton: {
+        paddingHorizontal: 14,
+    },
+    button: {
+        backgroundColor: '#FFD700',
+        paddingVertical: 16,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+        shadowColor: '#FFD700',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 6,
     },
     buttonDisabled: {
         opacity: 0.6,
     },
     buttonText: {
         color: '#121212',
-        fontSize: 16,
-        fontWeight: '700',
+        fontSize: fontScale(16),
+        fontWeight: '900',
+        textTransform: 'uppercase',
+        letterSpacing: 1,
     },
-    switchButton: {
-        marginTop: 20,
+    switchContainer: {
+        flexDirection: 'row',
+        justifyContent: 'center',
         alignItems: 'center',
+        marginTop: verticalScale(24),
     },
     switchText: {
-        color: '#FFD700',
-        fontSize: 14,
+        color: '#9CA3AF',
+        fontSize: fontScale(16),
         fontWeight: '600',
+    },
+    switchButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginTop: verticalScale(24),
+    },
+    switchButtonText: {
+        color: '#FFD700',
+        fontSize: fontScale(16),
+        fontWeight: '900',
+    },
+    footer: {
+        marginTop: 'auto',
+        alignItems: 'center',
+        paddingVertical: 20,
+    },
+    footerText: {
+        color: '#4B5563',
+        fontSize: fontScale(12),
+        fontWeight: '600',
+        letterSpacing: 0.5,
     },
     languageToggle: {
         flexDirection: 'row',
+        alignItems: 'center',
         justifyContent: 'center',
-        marginTop: 40,
-    },
-    langText: {
-        fontSize: 14,
-        color: '#9CA3AF',
-        padding: 8,
-    },
-    langTextActive: {
-        color: '#FFD700',
-        fontWeight: 'bold',
+        marginTop: verticalScale(32),
+        backgroundColor: '#1E1E1E',
+        padding: 4,
+        borderRadius: 12,
+        alignSelf: 'center',
+        borderWidth: 1,
+        borderColor: '#262626',
     },
     langActive: {
-        backgroundColor: '#2D2D2D',
+        backgroundColor: '#FFD700',
         borderRadius: 8,
     },
+    langText: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        fontSize: fontScale(13),
+        fontWeight: '700',
+        color: '#9CA3AF',
+    },
+    langTextActive: {
+        color: '#121212',
+    },
     langDivider: {
-        color: '#4B5563',
+        color: '#333',
+        fontSize: fontScale(13),
     },
 });

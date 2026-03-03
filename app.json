@@ -7,7 +7,7 @@
     "icon": "./assets/images/ayeauto-logo.png",
     "scheme": "aeiauto",
     "userInterfaceStyle": "dark",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "splash": {
       "image": "./assets/images/ayeauto-logo.png",
       "resizeMode": "contain",
@@ -15,10 +15,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.aeiauto.app",
-      "config": {
-        "googleMapsApiKey": "YOUR_GOOGLE_MAPS_API_KEY"
-      }
+      "bundleIdentifier": "com.aeiauto.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -26,25 +23,27 @@
         "foregroundImage": "./assets/images/ayeauto-logo.png"
       },
       "package": "com.aeiauto.app",
-      "config": {
-        "googleMaps": {
-          "apiKey": "YOUR_GOOGLE_MAPS_API_KEY"
-        }
-      },
       "permissions": [
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
       "favicon": "./assets/images/ayeauto-logo.png",
-      "bundler": "metro"
+      "bundler": "metro",
+      "output": "single",
+      "metro": {
+        "bundler": "metro"
+      }
     },
     "extra": {
       "supabaseUrl": "https://pligmtayxkomfdomncny.supabase.co",
       "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsaWdtdGF5eGtvbWZkb21uY255Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIwOTEyMjcsImV4cCI6MjA4NzY2NzIyN30.1ZFpnpZTRCY6etbnC1m6nAMKfVsFNodCd9OfSNDdMl0",
+      "router": {},
       "eas": {
-        "projectId": "aeiauto"
+        "projectId": "247e6627-c26d-4a5e-8c3a-19c162c8d332"
       }
     },
     "plugins": [

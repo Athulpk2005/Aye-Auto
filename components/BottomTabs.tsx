@@ -12,7 +12,7 @@ interface TabItem {
     route: string;
 }
 
-const tabs: TabItem[] = [
+const driverTabs: TabItem[] = [
     {
         name: 'driver',
         label: 'Driver',
@@ -31,13 +31,35 @@ const tabs: TabItem[] = [
     },
 ];
 
+const passengerTabs: TabItem[] = [
+    {
+        name: 'home',
+        label: 'Home',
+        labelMl: 'ഹോം',
+        icon: 'home-outline',
+        activeIcon: 'home',
+        route: '/(app)/home',
+    },
+    {
+        name: 'passenger-profile',
+        label: 'Profile',
+        labelMl: 'പ്രൊഫൈൽ',
+        icon: 'person-outline',
+        activeIcon: 'person',
+        route: '/(app)/passenger-profile',
+    },
+];
+
 interface BottomTabsProps {
     language?: 'en' | 'ml';
+    role?: 'passenger' | 'driver';
 }
 
-export function BottomTabs({ language = 'en' }: BottomTabsProps) {
+export function BottomTabs({ language = 'en', role = 'driver' }: BottomTabsProps) {
     const router = useRouter();
     const pathname = usePathname();
+
+    const tabs = role === 'driver' ? driverTabs : passengerTabs;
 
     const isActive = (route: string) => {
         return pathname === route || pathname.startsWith(route + '/');
@@ -81,26 +103,39 @@ export function BottomTabs({ language = 'en' }: BottomTabsProps) {
 const styles = StyleSheet.create({
     container: {
         flexDirection: 'row',
-        backgroundColor: '#1a1a1a',
-        borderTopWidth: 1,
-        borderTopColor: '#333',
-        paddingBottom: 20,
+        backgroundColor: 'rgba(30, 30, 30, 0.95)',
+        marginHorizontal: 24,
+        marginBottom: 24,
+        borderRadius: 24,
+        paddingBottom: 8,
         paddingTop: 8,
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.05)',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.3,
+        shadowRadius: 20,
+        elevation: 10,
     },
     tab: {
         flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 8,
+        paddingVertical: 10,
     },
     tabLabel: {
-        fontSize: 11,
+        fontSize: 12,
         color: '#888',
         marginTop: 4,
+        fontWeight: '600',
     },
     tabLabelActive: {
         color: '#FFD700',
-        fontWeight: '600',
+        fontWeight: '800',
     },
 });
 

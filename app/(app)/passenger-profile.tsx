@@ -1,42 +1,29 @@
 import { useState, useEffect } from 'react';
-import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { 
+    View, 
+    Text, 
+    TextInput, 
+    StyleSheet, 
+    TouchableOpacity, 
+    ScrollView, 
+    Alert, 
+    ActivityIndicator,
+    Platform
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import Animated, { FadeInUp, FadeInDown } from 'react-native-reanimated';
 import { supabase } from '../../backend/lib/supabase';
 import { authService } from '../../backend/services/authService';
 import { AppBar } from '../../components/AppBar';
+import { BottomTabs } from '../../components/BottomTabs';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
-
-// Language translations
-const translations = {
-    en: {
-        title: 'My Profile',
-        subtitle: 'Passenger Details',
-        fullName: 'Full Name',
-        fullNamePlaceholder: 'Enter your name',
-        phone: 'Phone Number',
-        phonePlaceholder: 'Enter phone number',
-        saveProfile: 'Save Profile',
-        profileSaved: 'Profile saved successfully!',
-        signOut: 'Sign Out',
-    },
-    ml: {
-        title: 'എന്റെ പ്രൊഫൈൽ',
-        subtitle: 'യാത്രക്കാരന്റെ വിവരങ്ങൾ',
-        fullName: 'പേര്',
-        fullNamePlaceholder: 'പേര് നൽകുക',
-        phone: 'ഫോൺ നമ്പർ',
-        phonePlaceholder: 'ഫോൺ നമ്പർ നൽകുക',
-        saveProfile: 'പ്രൊഫൈൽ സംരക്ഷിക്കുക',
-        profileSaved: 'പ്രൊഫൈൽ വിജയകരമായി സംരക്ഷിച്ചു!',
-        signOut: 'പുറത്തിറങ്ങുക',
-    },
-};
+import { scale, verticalScale, fontScale } from '../../constants/dimensions';
 
 export default function PassengerProfileScreen() {
-    const { profile: cachedProfile, loading: authLoading, refreshProfile } = useAuth();
+    const { loading: authLoading, profile: cachedProfile, refreshProfile } = useAuth();
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [fullName, setFullName] = useState('');
@@ -44,8 +31,10 @@ export default function PassengerProfileScreen() {
     const [existingProfile, setExistingProfile] = useState<any>(null);
     const router = useRouter();
     const { t, i18n } = useTranslation();
-    const language = i18n.language as 'en' | 'ml';
-    const langText = translations[language];
+
+    const changeLanguage = (lng: string) => {
+        i18n.changeLanguage(lng);
+    };
 
     // Use cached profile data when available
     useEffect(() => {
@@ -56,39 +45,21 @@ export default function PassengerProfileScreen() {
         }
     }, [cachedProfile]);
 
-    const loadProfile = async () => {
-        try {
-            const user = await authService.getCurrentUser();
-            if (user) {
-                const { data: profile } = await supabase
-                    .from('profiles')
-                    .select('*')
-                    .eq('id', user.id)
-                    .single() as any;
-
-                if (profile) {
-                    setExistingProfile(profile);
-                    setFullName(profile.full_name || '');
-                    setPhone(profile.phone || '');
-                }
-            }
-        } catch (error) {
-            console.error('Error loading profile:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
     const handleSaveProfile = async () => {
         if (!fullName.trim()) {
-            Alert.alert('Error', 'Please enter your name');
+            Alert.alert(t('common.error'), 'Please enter your name');
+            return;
+        }
+
+        if (phone.trim() && phone.trim().length !== 10) {
+            Alert.alert(t('common.error'), 'Phone number must be exactly 10 digits');
             return;
         }
 
         setSaving(true);
         try {
             if (!existingProfile) {
-                Alert.alert('Error', 'User not found');
+                Alert.alert(t('common.error'), 'User not found');
                 return;
             }
 
@@ -104,9 +75,9 @@ export default function PassengerProfileScreen() {
             // Refresh the cached profile
             await refreshProfile();
 
-            Alert.alert('Success', langText.profileSaved);
+            Alert.alert(t('common.success'), t('profile.profileSaved') || 'Profile saved!');
         } catch (error: any) {
-            Alert.alert('Error', error.message || 'Failed to save profile');
+            Alert.alert(t('common.error'), error.message || 'Failed to save profile');
         } finally {
             setSaving(false);
         }
@@ -114,12 +85,12 @@ export default function PassengerProfileScreen() {
 
     const handleSignOut = async () => {
         Alert.alert(
-            langText.signOut,
-            'Are you sure you want to sign out?',
+            t('common.signOut'),
+            t('common.signOutConfirm'),
             [
-                { text: 'Cancel', style: 'cancel' },
+                { text: t('common.cancel'), style: 'cancel' },
                 {
-                    text: langText.signOut,
+                    text: t('common.signOut'),
                     style: 'destructive',
                     onPress: async () => {
                         await authService.signOut();
@@ -143,51 +114,44 @@ export default function PassengerProfileScreen() {
     return (
         <SafeAreaView style={styles.container}>
             <AppBar
-                title={langText.title}
-                subtitle={langText.subtitle}
-                rightComponent={
-                    <TouchableOpacity
-                        style={styles.langButton}
-                        onPress={() => i18n.changeLanguage(language === 'en' ? 'ml' : 'en')}
-                    >
-                        <Text style={styles.langButtonText}>
-                            {language === 'en' ? 'ML' : 'EN'}
-                        </Text>
-                    </TouchableOpacity>
-                }
+                title={t('profile.title')}
+                subtitle={t('profile.subtitle')}
             />
-            <ScrollView style={styles.content}>
-                {/* Avatar Section */}
-                <View style={styles.avatarSection}>
+            <ScrollView 
+                style={styles.content}
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+            >
+                <Animated.View entering={FadeInUp.delay(200)} style={styles.avatarSection}>
                     <View style={styles.avatar}>
                         <Text style={styles.avatarText}>
                             {fullName ? fullName.charAt(0).toUpperCase() : 'P'}
                         </Text>
                     </View>
                     <Text style={styles.avatarSubtext}>
-                        {language === 'en' ? 'Passenger' : 'യാത്രക്കാരന്റെ പ്രൊഫൈൽ'}
+                        {t('auth.passenger')}
                     </Text>
-                </View>
+                </Animated.View>
 
-                {/* Form */}
-                <View style={styles.form}>
-                    <Text style={styles.label}>{langText.fullName}</Text>
+                <Animated.View entering={FadeInUp.delay(400)} style={styles.formCard}>
+                    <Text style={styles.formLabel}>{t('profile.fullName')}</Text>
                     <TextInput
                         style={styles.input}
-                        placeholder={langText.fullNamePlaceholder}
-                        placeholderTextColor="#888"
+                        placeholder="John Doe"
+                        placeholderTextColor="#555"
                         value={fullName}
                         onChangeText={setFullName}
                     />
 
-                    <Text style={styles.label}>{langText.phone}</Text>
+                    <Text style={styles.formLabel}>{t('profile.phone')} (10 Digits)</Text>
                     <TextInput
                         style={styles.input}
-                        placeholder={langText.phonePlaceholder}
-                        placeholderTextColor="#888"
+                        placeholder="Phone Number"
+                        placeholderTextColor="#555"
                         value={phone}
                         onChangeText={setPhone}
                         keyboardType="phone-pad"
+                        maxLength={10}
                     />
 
                     <TouchableOpacity
@@ -199,21 +163,42 @@ export default function PassengerProfileScreen() {
                             <ActivityIndicator color="#121212" />
                         ) : (
                             <Text style={styles.saveButtonText}>
-                                {langText.saveProfile}
+                                {t('profile.saveProfile')}
                             </Text>
                         )}
                     </TouchableOpacity>
-                </View>
+                </Animated.View>
 
-                {/* Sign Out */}
-                <TouchableOpacity
-                    style={styles.signOutButton}
-                    onPress={handleSignOut}
-                >
-                    <Ionicons name="log-out-outline" size={20} color="#EF4444" />
-                    <Text style={styles.signOutText}>{langText.signOut}</Text>
-                </TouchableOpacity>
+                <Animated.View entering={FadeInUp.delay(600)} style={styles.settingsCard}>
+                    <Text style={styles.formLabel}>{t('common.language') || 'Language'}</Text>
+                    <View style={styles.languageToggle}>
+                        <TouchableOpacity
+                            style={[styles.langButton, i18n.language === 'en' && styles.langButtonActive]}
+                            onPress={() => changeLanguage('en')}
+                        >
+                            <Text style={[styles.langText, i18n.language === 'en' && styles.langTextActive]}>English</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.langButton, i18n.language === 'ml' && styles.langButtonActive]}
+                            onPress={() => changeLanguage('ml')}
+                        >
+                            <Text style={[styles.langText, i18n.language === 'ml' && styles.langTextActive]}>മലയാളം</Text>
+                        </TouchableOpacity>
+                    </View>
+                </Animated.View>
+
+                <Animated.View entering={FadeInUp.delay(700)} style={styles.actionsContainer}>
+                    <TouchableOpacity
+                        style={styles.signOutButton}
+                        onPress={handleSignOut}
+                    >
+                        <Ionicons name="log-out-outline" size={20} color="#EF4444" />
+                        <Text style={styles.signOutText}>{t('common.signOut')}</Text>
+                    </TouchableOpacity>
+                </Animated.View>
             </ScrollView>
+
+            <BottomTabs language={i18n.language as 'en' | 'ml'} role="passenger" />
         </SafeAreaView>
     );
 }
@@ -228,95 +213,137 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
     },
+    scrollContent: {
+        paddingBottom: verticalScale(120),
+    },
     content: {
         flex: 1,
-        paddingHorizontal: 20,
-        paddingTop: 16,
     },
     avatarSection: {
         alignItems: 'center',
-        marginBottom: 24,
+        marginTop: verticalScale(32),
+        marginBottom: verticalScale(24),
     },
     avatar: {
-        width: 100,
-        height: 100,
-        borderRadius: 50,
+        width: scale(100),
+        height: scale(100),
+        borderRadius: scale(50),
         backgroundColor: '#FFD700',
         justifyContent: 'center',
         alignItems: 'center',
         marginBottom: 12,
+        shadowColor: '#FFD700',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.2,
+        shadowRadius: 12,
+        elevation: 8,
     },
     avatarText: {
-        fontSize: 40,
-        fontWeight: 'bold',
+        fontSize: fontScale(40),
+        fontWeight: '900',
         color: '#121212',
     },
     avatarSubtext: {
-        fontSize: 16,
-        color: '#888',
+        fontSize: fontScale(14),
+        color: '#9CA3AF',
+        fontWeight: '700',
+        textTransform: 'uppercase',
+        letterSpacing: 1,
     },
-    form: {
+    formCard: {
         backgroundColor: '#1E1E1E',
-        padding: 20,
-        borderRadius: 16,
+        marginHorizontal: scale(24),
+        padding: scale(24),
+        borderRadius: scale(28),
+        borderWidth: 1,
+        borderColor: '#262626',
     },
-    label: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: '#aaa',
+    formLabel: {
+        fontSize: fontScale(12),
+        fontWeight: '700',
+        color: '#9CA3AF',
         marginBottom: 8,
-        marginTop: 8,
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
     },
     input: {
         backgroundColor: '#2D2D2D',
-        padding: 16,
-        borderRadius: 12,
-        fontSize: 16,
-        marginBottom: 8,
-        borderWidth: 1,
-        borderColor: '#404040',
+        borderRadius: 14,
+        padding: 14,
         color: '#fff',
+        fontSize: fontScale(15),
+        marginBottom: verticalScale(20),
+        borderWidth: 1,
+        borderColor: '#333',
     },
     saveButton: {
         backgroundColor: '#FFD700',
-        padding: 16,
-        borderRadius: 12,
+        paddingVertical: 16,
+        borderRadius: 16,
         alignItems: 'center',
-        marginTop: 16,
+        marginTop: verticalScale(8),
+        shadowColor: '#FFD700',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 6,
     },
     saveButtonDisabled: {
         opacity: 0.6,
     },
     saveButtonText: {
         color: '#121212',
-        fontSize: 16,
-        fontWeight: '600',
+        fontSize: fontScale(16),
+        fontWeight: '900',
+        textTransform: 'uppercase',
+        letterSpacing: 1,
     },
-    langButton: {
-        backgroundColor: '#333333',
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: '#FFD700',
-    },
-    langButtonText: {
-        color: '#FFD700',
-        fontSize: 10,
-        fontWeight: '600',
+    actionsContainer: {
+        marginTop: verticalScale(24),
+        paddingHorizontal: scale(24),
     },
     signOutButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        marginTop: 24,
-        marginBottom: 24,
-        padding: 12,
-        gap: 8,
+        paddingVertical: 12,
     },
     signOutText: {
         color: '#EF4444',
         fontSize: 16,
         fontWeight: '500',
+    },
+    settingsCard: {
+        backgroundColor: '#1E1E1E',
+        marginHorizontal: scale(24),
+        marginTop: verticalScale(20),
+        padding: scale(24),
+        borderRadius: scale(28),
+        borderWidth: 1,
+        borderColor: '#262626',
+    },
+    languageToggle: {
+        flexDirection: 'row',
+        backgroundColor: '#2D2D2D',
+        borderRadius: 14,
+        padding: 4,
+        marginTop: 8,
+    },
+    langButton: {
+        flex: 1,
+        paddingVertical: 12,
+        alignItems: 'center',
+        borderRadius: 10,
+    },
+    langButtonActive: {
+        backgroundColor: '#FFD700',
+    },
+    langText: {
+        fontSize: fontScale(14),
+        fontWeight: '700',
+        color: '#fff',
+    },
+    langTextActive: {
+        color: '#121212',
     },
 });

@@ -171,21 +171,57 @@ export interface Database {
 
 // Supabase credentials - Aye Auto
 import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 const supabaseUrl = Constants.expoConfig?.extra?.supabaseUrl
-    || process.env.EXPO_PUBLIC_SUPABASE_URL
-    || 'https://pligmtayxkomfdomncny.supabase.co';
+    || process.env.EXPO_PUBLIC_SUPABASE_URL;
 
 const supabaseAnonKey = Constants.expoConfig?.extra?.supabaseAnonKey
-    || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY
-    || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsaWdtdGF5eGtvbWZkb21uY255Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIwOTEyMjcsImV4cCI6MjA4NzY2NzIyN30.1ZFpnpZTRCY6etbnC1m6nAMKfVsFNodCd9OfSNDdMl0';
+    || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+
+if (!supabaseUrl || !supabaseAnonKey) {
+    console.error('Supabase URL or Anon Key is missing. Check your environment variables.');
+}
+
+// Custom storage adapter for Expo SecureStore with Web Fallback
+const ExpoSecureStoreAdapter = {
+    getItem: async (key: string) => {
+        if (Platform.OS === 'web') {
+            if (typeof window !== 'undefined' && window.localStorage) {
+                return window.localStorage.getItem(key);
+            }
+            return null;
+        }
+        return SecureStore.getItemAsync(key);
+    },
+    setItem: async (key: string, value: string) => {
+        if (Platform.OS === 'web') {
+            if (typeof window !== 'undefined' && window.localStorage) {
+                window.localStorage.setItem(key, value);
+            }
+            return;
+        }
+        return SecureStore.setItemAsync(key, value);
+    },
+    removeItem: async (key: string) => {
+        if (Platform.OS === 'web') {
+            if (typeof window !== 'undefined' && window.localStorage) {
+                window.localStorage.removeItem(key);
+            }
+            return;
+        }
+        return SecureStore.deleteItemAsync(key);
+    },
+};
 
 // Create Supabase client
 export const supabase = createClient(
-    supabaseUrl,
-    supabaseAnonKey,
+    supabaseUrl || '',
+    supabaseAnonKey || '',
     {
         auth: {
+            storage: ExpoSecureStoreAdapter as any,
             autoRefreshToken: true,
             persistSession: true,
             detectSessionInUrl: false,
